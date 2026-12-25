@@ -526,9 +526,13 @@ def extract_eta_from_web_info(info: str) -> tuple[Optional[int], Optional[str]]:
     return minutes, clock
 
 
-def format_web_arrival_message(item: dict, stop_name_short: str = "Ataşehir İlçe Milli Eğitim") -> str:
+def format_web_arrival_message(
+    item: dict,
+    stop_name_short: str = "Ataşehir İlçe Milli Eğitim",
+    display_route: Optional[str] = None,
+) -> str:
     """Telegram için ilkokul çocuğunun bile bir bakışta anlayacağı sade mesaj üretir."""
-    route = item["hat_kodu"]
+    route = display_route or item["hat_kodu"]
     minutes, clock = extract_eta_from_web_info(item["info"])
     if minutes is not None:
         if minutes <= 1:
@@ -675,8 +679,11 @@ def run_self_test() -> int:
     assert any("dakika sonra durakta" in m or "geldi" in m for m in m2)
     assert any("geçti" in m for m in m2)
 
-    web_msg = format_web_arrival_message({"hat_kodu": "19T", "info": "ATATÜRK BULVARI - UZUNÇAYIR METROBÜS (10:12) 24 dk"})
-    assert "24 dakika sonra durakta (saat 10:12 gibi)" in web_msg
+    web_msg = format_web_arrival_message(
+        {"hat_kodu": "19T", "info": "ATATÜRK BULVARI - UZUNÇAYIR METROBÜS (10:12) 24 dk"},
+        display_route="19T-1",
+    )
+    assert "19T-1 otobüsü geliyor!" in web_msg and "24 dakika sonra durakta (saat 10:12 gibi)" in web_msg
     web_msg_now = format_web_arrival_message({"hat_kodu": "19T", "info": "ATATÜRK BULVARI (10:12) 1 dk"})
     assert "durağa geldi" in web_msg_now
 
@@ -876,7 +883,14 @@ def main() -> int:
                     if sig != last_web_sig:
                         last_web_sig = sig
                         short_stop = KNOWN_STOPS.get(stop_code, {}).get("name", stop_label).title()
-                        messages = [format_web_arrival_message(x, short_stop) for x in filtered]
+                        messages = [
+                            format_web_arrival_message(
+                                x,
+                                short_stop,
+                                display_route="19T-1" if ("19T-1" in routes and x["hat_kodu"] == "19T") else None,
+                            )
+                            for x in filtered
+                        ]
                         send_telegram_message("\n\n".join(messages), tg_token, tg_chat_id)
                 if args.once and unavailable_msg and not arrivals:
                     return 2
