@@ -550,6 +550,16 @@ def format_web_arrival_message(
                 f"📍 {stop_name_short} durağı"
             )
         clock_part = f" (saat {clock} gibi)" if clock else ""
+        if minutes > 10:
+            return (
+                f"🚌 {route} seferi listede!\n"
+                f"⏰ Yaklaşık {minutes} dakika sonra durakta (saat {clock} gibi)\n"
+                f"📍 {stop_name_short} durağı"
+                if clock
+                else f"🚌 {route} seferi listede!\n"
+                f"⏰ Yaklaşık {minutes} dakika sonra durakta\n"
+                f"📍 {stop_name_short} durağı"
+            )
         return (
             f"🚌 {route} otobüsü geliyor!\n"
             f"⏰ {minutes} dakika sonra durakta{clock_part}\n"
@@ -828,7 +838,12 @@ def run_self_test() -> int:
         {"hat_kodu": "19T", "info": "ATATÜRK BULVARI - UZUNÇAYIR METROBÜS (10:12) 24 dk"},
         display_route="19T-1",
     )
-    assert "19T-1 otobüsü geliyor!" in web_msg and "24 dakika sonra durakta (saat 10:12 gibi)" in web_msg
+    assert "19T-1 seferi listede!" in web_msg and "24 dakika sonra durakta (saat 10:12 gibi)" in web_msg
+    web_msg_close = format_web_arrival_message(
+        {"hat_kodu": "19T", "info": "ATATÜRK BULVARI - UZUNÇAYIR METROBÜS (10:12) 8 dk"},
+        display_route="19T-1",
+    )
+    assert "19T-1 otobüsü geliyor!" in web_msg_close
     web_msg_now = format_web_arrival_message({"hat_kodu": "19T", "info": "ATATÜRK BULVARI (10:12) 1 dk"})
     assert "durağa geldi" in web_msg_now
 
