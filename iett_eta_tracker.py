@@ -413,8 +413,25 @@ def print_soap_results(results: list[dict], routes: list[str], now_str: str) -> 
         )
 
 
+def web_arrival_matches(item: dict, target_routes: list[str]) -> bool:
+    """Web satırını hedef hatlara göre süzer; yalnız 19T-1 istendiğinde ATATÜRK BULVARI kalkışını tutar."""
+    code = str(item.get("hat_kodu", "")).strip().upper()
+    info_up = tr_upper(str(item.get("info", "")))
+    if not code:
+        return False
+
+    targets = [t.strip().upper() for t in target_routes if t.strip()]
+    if "ALL" in targets:
+        return True
+    if code in targets:
+        return True
+    if "19T-1" in targets and code == "19T":
+        return "ATATÜRK BULVARI" in info_up
+    return route_matches(code, targets)
+
+
 def print_web_results(arrivals: list[dict], target_routes: list[str], now_str: str, unavailable_msg: Optional[str]) -> None:
-    filtered = [a for a in arrivals if route_matches(a["hat_kodu"], target_routes)]
+    filtered = [a for a in arrivals if web_arrival_matches(a, target_routes)]
     print(f"\n[{now_str}] [Kaynak: iett.istanbul] Hatlar: {', '.join(target_routes)} | Eşleşen Satır: {len(filtered)}")
     if unavailable_msg:
         print(f"  Durum: {unavailable_msg}")
@@ -663,6 +680,11 @@ def run_self_test() -> int:
     web_msg_now = format_web_arrival_message({"hat_kodu": "19T", "info": "ATATÜRK BULVARI (10:12) 1 dk"})
     assert "durağa geldi" in web_msg_now
 
+    # Sadece 19T-1 (4604) filtresi testi
+    assert web_arrival_matches({"hat_kodu": "19T", "info": "ATATÜRK BULVARI - UZUNÇAYIR METROBÜS (07:35) 12 dk"}, ["19T-1"]) is True
+    assert web_arrival_matches({"hat_kodu": "19T", "info": "FERHATPAŞA - UZUNÇAYIR (07:35) 12 dk"}, ["19T-1"]) is False
+    assert web_arrival_matches({"hat_kodu": "10", "info": "BOSTANCI (07:35) 5 dk"}, ["19T-1"]) is False
+
     print("SELF-TEST PASS (210231, Türkçe normalizasyon, Pazar/pencere kontrolü, web parser, ETA ve Telegram eşikleri doğrulandı)")
     print_soap_results(r2, DEFAULT_ROUTES, "SIM-07:10:25")
     return 0
@@ -846,7 +868,7 @@ def main() -> int:
             try:
                 unavailable_msg, arrivals = fetch_web_station_info(stop_code)
                 print_web_results(arrivals, routes, now_str, unavailable_msg)
-                filtered = [a for a in arrivals if route_matches(a["hat_kodu"], routes)]
+                filtered = [a for a in arrivals if web_arrival_matches(a, routes)]
                 web_ok = bool(arrivals or not unavailable_msg)
                 if args.notify_telegram and tg_token and tg_chat_id and filtered:
                     sig = "|".join(f"{x['hat_kodu']}:{x['info']}" for x in filtered)
