@@ -569,7 +569,7 @@ def format_web_arrival_message(
                 f"📍 {stop_name_short} durağı"
             )
         return (
-            f"🚌 {route} otobüsü yolu yarıladı, geliyor!\n"
+            f"🚌 Otobüs yolu yarıladı, geliyor!\n"
             f"⏰ Yaklaşık {minutes} dk sonra durakta{clock_part}\n"
             f"📍 {stop_name_short} durağı"
         )
@@ -894,7 +894,7 @@ def run_self_test() -> int:
         {"hat_kodu": "19T", "info": "ATATÜRK BULVARI - UZUNÇAYIR METROBÜS (10:12) 8 dk"},
         display_route="19T-1",
     )
-    assert "19T-1 otobüsü yolu yarıladı, geliyor!" in web_msg_close
+    assert "Otobüs yolu yarıladı, geliyor!" in web_msg_close
     web_msg_5 = format_web_arrival_message(
         {"hat_kodu": "19T", "info": "ATATÜRK BULVARI - UZUNÇAYIR METROBÜS (10:12) 5 dk"},
         display_route="19T-1",
