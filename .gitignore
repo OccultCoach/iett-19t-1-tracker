@@ -1,0 +1,8 @@
+# Gizli Telegram bilgileri asla repoya yuklenmemeli
+config.json
+.env
+
+# Python gecici dosyalari
+__pycache__/
+*.py[cod]
+*.log

@@ -1,0 +1,45 @@
+name: IETT 19T-1 Sabah Takip
+
+on:
+  # Manuel test icin (GitHub -> Actions -> Run workflow)
+  workflow_dispatch:
+  # Pazartesi-Cuma 06:50 TSI (UTC 03:50)
+  schedule:
+    - cron: "50 3 * * 1-5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iett-19t-tracker
+  cancel-in-progress: false
+
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    # Zamanlanmis calisma en fazla 60 dakika surer (06:50 - 07:50 TSI)
+    timeout-minutes: 60
+
+    steps:
+      - name: Kodu indir
+        uses: actions/checkout@v4
+
+      - name: Python 3.13 kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Bagimliliklari kur
+        run: pip install requests
+
+      - name: 19T-1 Takibi (Manuel ise tek test, zamanlanmissa 06:50-08:00 penceresi)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TZ: Europe/Istanbul
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python iett_eta_tracker.py --stop 210231 --routes 19T-1,19T --source web --skip-stop-api --notify-telegram --once
+          else
+            python iett_eta_tracker.py --stop 210231 --routes 19T-1,19T --source web --skip-stop-api --window 06:50-08:00 --weekdays-only --notify-telegram --interval 25
+          fi
