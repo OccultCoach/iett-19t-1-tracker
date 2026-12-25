@@ -416,20 +416,11 @@ def print_soap_results(results: list[dict], routes: list[str], now_str: str) -> 
 
 
 def web_arrival_matches(item: dict, target_routes: list[str]) -> bool:
-    """Web satırını hedef hatlara göre süzer; 19T-1 istendiğinde FERHATPAŞA dışındaki 19T seferlerini kaçırmaz."""
+    """Web satırını hedef hat koduna göre süzer (19T / 19T-1 kalkış adı fark etmeksizin kabul edilir)."""
     code = str(item.get("hat_kodu", "")).strip().upper()
-    info_up = tr_upper(str(item.get("info", "")))
     if not code:
         return False
-
-    targets = [t.strip().upper() for t in target_routes if t.strip()]
-    if "ALL" in targets:
-        return True
-    if code in targets:
-        return True
-    if "19T-1" in targets and code == "19T":
-        return "FERHATPAŞA" not in info_up and "FERHATPASA" not in info_up
-    return route_matches(code, targets)
+    return route_matches(code, target_routes)
 
 
 def print_web_results(arrivals: list[dict], target_routes: list[str], now_str: str, unavailable_msg: Optional[str]) -> None:
@@ -839,10 +830,10 @@ def run_self_test() -> int:
     web_msg_now = format_web_arrival_message({"hat_kodu": "19T", "info": "ATATÜRK BULVARI (10:12) 1 dk"})
     assert "durağa geldi" in web_msg_now
 
-    # Sadece 19T-1 (4604) filtresi testi
+    # 19T / 19T-1 eşleşmesi (kalkış adı fark etmeksizin kabul edilir, diğer hatlar elenir)
     assert web_arrival_matches({"hat_kodu": "19T", "info": "ATATÜRK BULVARI - UZUNÇAYIR METROBÜS (07:35) 12 dk"}, ["19T-1"]) is True
     assert web_arrival_matches({"hat_kodu": "19T", "info": "UZUNÇAYIR METROBÜS (07:35) 12 dk"}, ["19T-1"]) is True
-    assert web_arrival_matches({"hat_kodu": "19T", "info": "FERHATPAŞA - UZUNÇAYIR (07:35) 12 dk"}, ["19T-1"]) is False
+    assert web_arrival_matches({"hat_kodu": "19T", "info": "FERHATPAŞA - UZUNÇAYIR (07:35) 12 dk"}, ["19T-1"]) is True
     assert web_arrival_matches({"hat_kodu": "10", "info": "BOSTANCI (07:35) 5 dk"}, ["19T-1"]) is False
 
     # Çoklu Telegram chat_id testi
