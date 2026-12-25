@@ -22,10 +22,10 @@ KNOWN_STOPS = {
         "lon": 29.1146092,
         "routes": ["10", "10A", "19T", "KM46"],
         "checkpoints": [
-            {"id": "cp_7", "code": "211462", "name": "Kılıç Reis", "order": 7, "headline": "19T-1 biraz önce yola çıktı.", "eta_word": "dk"},
-            {"id": "cp_15", "code": "226501", "name": "Mevlana MTAL", "order": 15, "headline": "Otobüs yolun yarısını geçti", "eta_word": "dk kaldı"},
             {"id": "cp_24", "code": "206061", "name": "Taçspor", "order": 24, "headline": "19T-1 ayrıldı, doğrudan geliyor!", "eta_word": "dk kaldı"},
+            {"id": "cp_25", "code": "210241", "name": "Vakıf", "order": 25, "headline": "19T-1 ilerliyor (3 durak kaldı).", "eta_word": "dk kaldı"},
             {"id": "cp_26", "code": "213571", "name": "Dilek Sabancı Caddesi", "order": 26, "headline": "2 durak ötede, çok yaklaştı.", "eta_word": "dk"},
+            {"id": "cp_27", "code": "213861", "name": "Dilek Sabancı MTAL", "order": 27, "headline": "1 durak kaldı, hazırlan!", "eta_word": "dk"},
         ],
     },
     "213861": {
@@ -646,14 +646,13 @@ class WebAlertTracker:
         def _make_msg(note: str) -> str:
             self.sent_events.add(cp_id)
             headline = cp["headline"].replace("19T-1", display_route)
-            if cp_id == "cp_7":
-                depart_est = (now - timedelta(minutes=6)).strftime("%H:%M")
-                headline = f"{display_route} biraz önce yola çıktı. (~{depart_est} kalkışı)"
+            if cp_id == "cp_24":
+                depart_est = (now - timedelta(minutes=26)).strftime("%H:%M")
+                headline = f"{display_route} Taçspor'da! (~{depart_est} kalkışı)"
             durak_durum = "durağında" if note == "durakta" else "durağından az önce geçti"
-            sep = "." if cp_id in ("cp_7", "cp_15") else ""
             return (
                 f"🚌 {headline}\n"
-                f"📍 {cp['order']}. durak: {cp['name']} {durak_durum}{sep}{eta_suffix}"
+                f"📍 {cp['order']}. durak: {cp['name']} {durak_durum}{eta_suffix}"
             )
 
         if cp_filtered:
@@ -868,30 +867,30 @@ def run_self_test() -> int:
     assert parse_chat_ids("123;456 789") == ["123", "456", "789"]
     assert parse_chat_ids(["123", 456]) == ["123", "456"]
 
-    # WebAlertTracker checkpoint + hedef durak geçiş testi (7 -> 15 -> 24 -> 26 -> 28)
+    # WebAlertTracker checkpoint + hedef durak geçiş testi (24 -> 25 -> 26 -> 27 -> 28, sadece -1)
     wt = WebAlertTracker()
-    day = datetime(2026, 12, 25, 7, 15)
+    day = datetime(2026, 12, 25, 7, 30)
     cps = KNOWN_STOPS["210231"]["checkpoints"]
-    cp7, cp15, cp24, cp26 = cps[0], cps[1], cps[2], cps[3]
+    cp24, cp25, cp26, cp27 = cps[0], cps[1], cps[2], cps[3]
 
-    # 7. durak: 1 dk -> biraz önce yola çıktı (tahmini kalkış saatiyle)
-    assert wt.check_checkpoint(cp7, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:18) 3 dk"}], "Ataşehir İlçe MEM", 24, day, True) is None
-    m7 = wt.check_checkpoint(cp7, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:18) 1 dk"}], "Ataşehir İlçe MEM", 22, day, True)
-    assert m7 and "biraz önce yola çıktı." in m7 and "~07:09 kalkışı" in m7 and "Kılıç Reis durağında." in m7 and "~22 dk" in m7
-    assert wt.check_checkpoint(cp7, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:18) 1 dk"}], "Ataşehir İlçe MEM", 22, day, True) is None
+    # 24. durak (Taçspor): 1 dk -> ilk bildirim + tahmini kalkış saati
+    assert wt.check_checkpoint(cp24, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:32) 3 dk"}], "Ataşehir İlçe MEM", 6, day, True) is None
+    m24 = wt.check_checkpoint(cp24, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:32) 1 dk"}], "Ataşehir İlçe MEM", 5, day, True)
+    assert m24 and "Taçspor'da!" in m24 and "~07:04 kalkışı" in m24 and "~5 dk kaldı" in m24
+    assert wt.check_checkpoint(cp24, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:32) 1 dk"}], "Ataşehir İlçe MEM", 5, day, True) is None
 
-    # 15. durak: 4 dk -> listeden doğrudan silindi -> yolun yarısını geçti
-    assert wt.check_checkpoint(cp15, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:25) 4 dk"}], "Ataşehir İlçe MEM", 12, day, True) is None
-    m15 = wt.check_checkpoint(cp15, [], "Ataşehir İlçe MEM", 11, day, True)
-    assert m15 and "Otobüs yolun yarısını geçti" in m15 and "Mevlana MTAL" in m15 and "dk kaldı" in m15
+    # 25. durak (Vakıf): 4 dk -> listeden doğrudan silindi -> 3 durak kaldı
+    assert wt.check_checkpoint(cp25, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:33) 4 dk"}], "Ataşehir İlçe MEM", 4, day, True) is None
+    m25 = wt.check_checkpoint(cp25, [], "Ataşehir İlçe MEM", 3, day, True)
+    assert m25 and "3 durak kaldı" in m25 and "Vakıf" in m25
 
-    # 24. durak: 1 dk -> ayrıldı, doğrudan geliyor (sadece -1)
-    m24 = wt.check_checkpoint(cp24, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:30) 1 dk"}], "Ataşehir İlçe MEM", 6, day, True)
-    assert m24 and "ayrıldı, doğrudan geliyor!" in m24 and "Taçspor durağında" in m24 and "dk kaldı" in m24
-
-    # 26. durak: 1 dk -> 2 durak ötede
-    m26 = wt.check_checkpoint(cp26, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:32) 1 dk"}], "Ataşehir İlçe MEM", 2, day, True)
+    # 26. durak (Dilek Sabancı Cd.): 1 dk -> 2 durak ötede
+    m26 = wt.check_checkpoint(cp26, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:34) 1 dk"}], "Ataşehir İlçe MEM", 2, day, True)
     assert m26 and "2 durak ötede, çok yaklaştı." in m26 and "Dilek Sabancı Caddesi durağında" in m26
+
+    # 27. durak (Dilek Sabancı MTAL): 1 dk -> 1 durak kaldı
+    m27 = wt.check_checkpoint(cp27, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 1 dk"}], "Ataşehir İlçe MEM", 1, day, True)
+    assert m27 and "1 durak kaldı" in m27 and "Dilek Sabancı MTAL durağında" in m27
 
     # 28. durak: <= 4 dk sonra hata -> yanlış 'geçti' atma; geçerli boş yanıt -> 'senin durağından geçti'
     assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 3 dk"}], "Ataşehir İlçe MEM", day, True, emit_eta_alerts=False) == []
