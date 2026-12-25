@@ -202,7 +202,7 @@ def parse_web_station_info_html(fragment: str) -> tuple[Optional[str], list[dict
 def fetch_web_station_info(
     stop_code: str,
     timeout: int = REQUEST_TIMEOUT,
-    retries: int = 3,
+    retries: int = 5,
 ) -> tuple[Optional[str], list[dict]]:
     """iett.istanbul GetStationInfo uç noktasından anlık durak varış bilgisini çeker."""
     last_result: tuple[Optional[str], list[dict]] = (None, [])
@@ -414,7 +414,7 @@ def print_soap_results(results: list[dict], routes: list[str], now_str: str) -> 
 
 
 def web_arrival_matches(item: dict, target_routes: list[str]) -> bool:
-    """Web satırını hedef hatlara göre süzer; yalnız 19T-1 istendiğinde ATATÜRK BULVARI kalkışını tutar."""
+    """Web satırını hedef hatlara göre süzer; 19T-1 istendiğinde FERHATPAŞA dışındaki 19T seferlerini kaçırmaz."""
     code = str(item.get("hat_kodu", "")).strip().upper()
     info_up = tr_upper(str(item.get("info", "")))
     if not code:
@@ -426,7 +426,7 @@ def web_arrival_matches(item: dict, target_routes: list[str]) -> bool:
     if code in targets:
         return True
     if "19T-1" in targets and code == "19T":
-        return "ATATÜRK BULVARI" in info_up
+        return "FERHATPAŞA" not in info_up and "FERHATPASA" not in info_up
     return route_matches(code, targets)
 
 
@@ -682,6 +682,7 @@ def run_self_test() -> int:
 
     # Sadece 19T-1 (4604) filtresi testi
     assert web_arrival_matches({"hat_kodu": "19T", "info": "ATATÜRK BULVARI - UZUNÇAYIR METROBÜS (07:35) 12 dk"}, ["19T-1"]) is True
+    assert web_arrival_matches({"hat_kodu": "19T", "info": "UZUNÇAYIR METROBÜS (07:35) 12 dk"}, ["19T-1"]) is True
     assert web_arrival_matches({"hat_kodu": "19T", "info": "FERHATPAŞA - UZUNÇAYIR (07:35) 12 dk"}, ["19T-1"]) is False
     assert web_arrival_matches({"hat_kodu": "10", "info": "BOSTANCI (07:35) 5 dk"}, ["19T-1"]) is False
 
