@@ -576,9 +576,9 @@ def format_vehicle_alert(r: dict, stop_code: str, stop_label: str, event_label: 
 
 
 class WebAlertTracker:
-    """iett.istanbul web modunda sadece ilk görüş, 10/5/2 dk, durakta ve geçti anlarında bildirim üretir."""
+    """iett.istanbul web modunda sadece ilk görüş, 10/5 dk, 2 durak ötede ve gitti anlarında bildirim üretir."""
 
-    def __init__(self, thresholds_min: tuple[int, ...] = (10, 5, 2)):
+    def __init__(self, thresholds_min: tuple[int, ...] = (10, 5)):
         self.thresholds_min = tuple(sorted(thresholds_min, reverse=True))
         self.current_day: Optional[str] = None
         self.sent_events: set[str] = set()
@@ -666,13 +666,13 @@ class WebAlertTracker:
             etas.sort(key=lambda x: x[0])
             closest_min, closest_clock, closest_item = etas[0]
 
-            # Eğer daha önce çok yakındaydı ve şimdi sadece çok uzak yeni bir sefer kaldıysa -> geçti
+            # Eğer daha önce çok yakındaydı ve şimdi sadece çok uzak yeni bir sefer kaldıysa -> gitti
             if self.saw_bus_close and closest_min > 10 and "passed" not in self.sent_events:
                 self.sent_events.add("passed")
                 self.saw_bus_close = False
                 messages.append(
-                    f"🚌 {display_route} otobüsü durağı geçti.\n"
-                    f"⏰ Az önce geçti\n"
+                    f"🚌 {display_route} otobüsü gitti.\n"
+                    f"⏰ Durağı geçti, listeden silindi\n"
                     f"📍 {stop_name_short} durağı"
                 )
                 return messages
@@ -688,14 +688,6 @@ class WebAlertTracker:
                 for thr in self.thresholds_min:
                     if closest_min <= thr:
                         self.sent_events.add(f"eta_{thr}")
-                if closest_min <= 1:
-                    self.sent_events.add("at_stop")
-                return messages
-
-            if closest_min <= 1:
-                if "at_stop" not in self.sent_events:
-                    self.sent_events.add("at_stop")
-                    messages.append(format_web_arrival_message(closest_item, stop_name_short, display_route))
                 return messages
 
             for thr in self.thresholds_min:
@@ -705,13 +697,13 @@ class WebAlertTracker:
                     messages.append(format_web_arrival_message(closest_item, stop_name_short, display_route))
                     break
         else:
-            # Geçerli canlı yanıtta otobüs artık yoksa ve az önce yakındaysa -> geçti
+            # Geçerli canlı yanıtta otobüs artık yoksa ve az önce yakındaysa -> gitti
             if self.saw_bus_close and "passed" not in self.sent_events:
                 self.sent_events.add("passed")
                 self.saw_bus_close = False
                 messages.append(
-                    f"🚌 {display_route} otobüsü durağı geçti.\n"
-                    f"⏰ Az önce geçti\n"
+                    f"🚌 {display_route} otobüsü gitti.\n"
+                    f"⏰ Durağı geçti, listeden silindi\n"
                     f"📍 {stop_name_short} durağı"
                 )
 
@@ -846,12 +838,13 @@ def run_self_test() -> int:
     assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 10 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
     assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 9 dk"}], "Ataşehir İlçe MEM", day, True) == []
     assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 5 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
-    # Sunucu geçici olarak hata verdiğinde yanlış 'geçti' atmamalı
+    # Sunucu geçici olarak hata verdiğinde yanlış 'gitti' atmamalı
     assert wt.collect_alerts([], "Ataşehir İlçe MEM", day, False) == []
-    assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 2 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
-    assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 1 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
+    # 2 dk ve 1 dk kala artık bildirim atmamalı
+    assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 2 dk"}], "Ataşehir İlçe MEM", day, True) == []
+    assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 1 dk"}], "Ataşehir İlçe MEM", day, True) == []
     passed_msgs = wt.collect_alerts([], "Ataşehir İlçe MEM", day, True)
-    assert len(passed_msgs) == 1 and "geçti" in passed_msgs[0]
+    assert len(passed_msgs) == 1 and "gitti" in passed_msgs[0]
 
     # 2 durak öncesi (213571) bildirim testi
     wt2 = WebAlertTracker()
