@@ -21,6 +21,8 @@ KNOWN_STOPS = {
         "lat": 40.9830794,
         "lon": 29.1146092,
         "routes": ["10", "10A", "19T", "KM46"],
+        "depart_stop_code": "210661",
+        "depart_stop_name": "Seyid Nizam Caddesi",
         "prev_2_stop_code": "213571",
         "prev_2_stop_name": "Dilek Sabancı Caddesi",
     },
@@ -592,7 +594,7 @@ def format_vehicle_alert(r: dict, stop_code: str, stop_label: str, event_label: 
 
 
 class WebAlertTracker:
-    """iett.istanbul web modunda sadece ilk görüş, 10/5 dk, 2 durak ötede ve gitti anlarında bildirim üretir."""
+    """iett.istanbul web modunda sadece yola çıktı (2. durak), 10/5 dk, 2 durak ötede ve gitti anlarında bildirim üretir."""
 
     def __init__(self, thresholds_min: tuple[int, ...] = (10, 5)):
         self.thresholds_min = tuple(sorted(thresholds_min, reverse=True))
@@ -600,6 +602,7 @@ class WebAlertTracker:
         self.sent_events: set[str] = set()
         self.last_min_eta: Optional[int] = None
         self.saw_bus_close: bool = False
+        self.saw_depart_close: bool = False
         self.saw_prev2_close: bool = False
 
     def _reset_if_new_day(self, now: datetime) -> None:
@@ -609,7 +612,60 @@ class WebAlertTracker:
             self.sent_events.clear()
             self.last_min_eta = None
             self.saw_bus_close = False
+            self.saw_depart_close = False
             self.saw_prev2_close = False
+
+    def check_departed(
+        self,
+        dep_filtered: list[dict],
+        dep_stop_name: str,
+        target_stop_name: str,
+        now: datetime,
+        data_valid: bool,
+        display_route: str = "19T-1",
+    ) -> Optional[str]:
+        """2. durakta (210661 Seyid Nizam Caddesi) otobüsü yakalayıp kesin hareket teyidi verir."""
+        self._reset_if_new_day(now)
+        if (
+            not data_valid
+            or "departed" in self.sent_events
+            or "two_stops" in self.sent_events
+            or "passed" in self.sent_events
+        ):
+            return None
+
+        if dep_filtered:
+            etas = []
+            for item in dep_filtered:
+                mins, _ = extract_eta_from_web_info(item["info"])
+                etas.append(mins if mins is not None else 999)
+            closest_min = min(etas)
+
+            if closest_min <= 1:
+                self.sent_events.add("departed")
+                return (
+                    f"🚌 {display_route} yola çıktı!\n"
+                    f"📍 İlk duraktan ayrıldı ({dep_stop_name})\n"
+                    f"🎯 Hedef: {target_stop_name} durağı"
+                )
+            if closest_min <= 2:
+                self.saw_depart_close = True
+            elif self.saw_depart_close and closest_min > 10:
+                self.sent_events.add("departed")
+                return (
+                    f"🚌 {display_route} yola çıktı!\n"
+                    f"📍 İlk duraktan ayrıldı ({dep_stop_name} geçildi)\n"
+                    f"🎯 Hedef: {target_stop_name} durağı"
+                )
+        elif self.saw_depart_close:
+            self.sent_events.add("departed")
+            return (
+                f"🚌 {display_route} yola çıktı!\n"
+                f"📍 İlk duraktan ayrıldı ({dep_stop_name} geçildi)\n"
+                f"🎯 Hedef: {target_stop_name} durağı"
+            )
+
+        return None
 
     def check_two_stops_away(
         self,
@@ -696,17 +752,6 @@ class WebAlertTracker:
             if closest_min <= 5:
                 self.saw_bus_close = True
             self.last_min_eta = closest_min
-
-            if "seen" not in self.sent_events:
-                if closest_min > 25:
-                    return messages
-                self.sent_events.add("seen")
-                messages.append(format_web_arrival_message(closest_item, stop_name_short, display_route))
-                # İlk görüşte zaten geçilmiş olan eşikleri aynı anda tekrar göndermesin
-                for thr in self.thresholds_min:
-                    if closest_min <= thr:
-                        self.sent_events.add(f"eta_{thr}")
-                return messages
 
             for thr in self.thresholds_min:
                 tag = f"eta_{thr}"
@@ -861,10 +906,15 @@ def run_self_test() -> int:
     # WebAlertTracker eşik ve yanlış-geçti önleme testi
     wt = WebAlertTracker()
     day = datetime(2026, 12, 25, 7, 15)
-    # 25 dakikadan uzaksa (ör. 43 dk) gereksiz 'ilk görüş' bildirimi atmamalı
+    # Listeye ilk girişte artık bildirim atmamalı (43 dk, 18 dk)
     assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 43 dk"}], "Ataşehir İlçe MEM", day, True) == []
-    assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 18 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
-    assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 16 dk"}], "Ataşehir İlçe MEM", day, True) == []
+    assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 18 dk"}], "Ataşehir İlçe MEM", day, True) == []
+    # Hareket teyidi (2. durak 210661 Seyid Nizam Caddesi)
+    assert wt.check_departed([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:18) 3 dk"}], "Seyid Nizam Caddesi", "Ataşehir İlçe MEM", day, True) is None
+    dep_msg = wt.check_departed([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:18) 1 dk"}], "Seyid Nizam Caddesi", "Ataşehir İlçe MEM", day, True)
+    assert dep_msg and "yola çıktı" in dep_msg and "Seyid Nizam Caddesi" in dep_msg
+    assert wt.check_departed([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:18) 1 dk"}], "Seyid Nizam Caddesi", "Ataşehir İlçe MEM", day, True) is None
+    # 10 dk, 5 dk ve gitti
     assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 10 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
     assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 9 dk"}], "Ataşehir İlçe MEM", day, True) == []
     assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 5 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
@@ -1117,6 +1167,33 @@ def main() -> int:
                         display_route=display_route,
                     ):
                         send_telegram_message(msg, tg_token, tg_chat_id)
+
+                    # Hareket teyidi için 2. durak (ör. 210661 Seyid Nizam Caddesi) kontrolü
+                    dep_code = KNOWN_STOPS.get(stop_code, {}).get("depart_stop_code")
+                    dep_name = KNOWN_STOPS.get(stop_code, {}).get("depart_stop_name")
+                    if (
+                        dep_code
+                        and dep_name
+                        and "departed" not in web_alert_tracker.sent_events
+                        and "two_stops" not in web_alert_tracker.sent_events
+                        and "passed" not in web_alert_tracker.sent_events
+                    ):
+                        try:
+                            dep_unavail, dep_arrivals = fetch_web_station_info(dep_code, retries=2)
+                            dep_filtered = [a for a in dep_arrivals if web_arrival_matches(a, routes)]
+                            dep_valid = bool(dep_arrivals or not dep_unavail)
+                            dep_msg = web_alert_tracker.check_departed(
+                                dep_filtered,
+                                dep_name,
+                                short_stop,
+                                now,
+                                data_valid=dep_valid,
+                                display_route=display_route,
+                            )
+                            if dep_msg:
+                                send_telegram_message(dep_msg, tg_token, tg_chat_id)
+                        except Exception as dep_err:
+                            print(f"[{now_str}] Kalkış teyit ({dep_code}) kontrol hatası: {dep_err}")
 
                     # 2 durak önceki durak (ör. 213571 Dilek Sabancı Caddesi) kontrolü
                     prev2_code = KNOWN_STOPS.get(stop_code, {}).get("prev_2_stop_code")
