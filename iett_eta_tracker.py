@@ -573,6 +573,100 @@ def format_vehicle_alert(r: dict, stop_code: str, stop_label: str, event_label: 
     return f"{headline}\n{when}\n📍 {short_stop} durağı\n🗺 Haritada gör: {maps_link}"
 
 
+class WebAlertTracker:
+    """iett.istanbul web modunda sadece ilk görüş, 10/5/2 dk, durakta ve geçti anlarında bildirim üretir."""
+
+    def __init__(self, thresholds_min: tuple[int, ...] = (10, 5, 2)):
+        self.thresholds_min = tuple(sorted(thresholds_min, reverse=True))
+        self.current_day: Optional[str] = None
+        self.sent_events: set[str] = set()
+        self.last_min_eta: Optional[int] = None
+        self.saw_bus_close: bool = False
+
+    def _reset_if_new_day(self, now: datetime) -> None:
+        day_key = now.strftime("%Y-%m-%d")
+        if self.current_day != day_key:
+            self.current_day = day_key
+            self.sent_events.clear()
+            self.last_min_eta = None
+            self.saw_bus_close = False
+
+    def collect_alerts(
+        self,
+        filtered: list[dict],
+        stop_name_short: str,
+        now: datetime,
+        data_valid: bool,
+        display_route: str = "19T-1",
+    ) -> list[str]:
+        self._reset_if_new_day(now)
+        messages: list[str] = []
+
+        if not data_valid:
+            # Sunucu 'Bu bilgi şu anda alınamıyor' dediğinde yanlış 'geçti' mesajı atma
+            return messages
+
+        if filtered:
+            # En yakın aracı baz al
+            etas = []
+            for item in filtered:
+                mins, clock = extract_eta_from_web_info(item["info"])
+                etas.append((mins if mins is not None else 999, clock, item))
+            etas.sort(key=lambda x: x[0])
+            closest_min, closest_clock, closest_item = etas[0]
+
+            # Eğer daha önce çok yakındaydı ve şimdi sadece çok uzak yeni bir sefer kaldıysa -> geçti
+            if self.saw_bus_close and closest_min > 10 and "passed" not in self.sent_events:
+                self.sent_events.add("passed")
+                self.saw_bus_close = False
+                messages.append(
+                    f"🚌 {display_route} otobüsü durağı geçti.\n"
+                    f"⏰ Az önce geçti\n"
+                    f"📍 {stop_name_short} durağı"
+                )
+                return messages
+
+            if closest_min <= 5:
+                self.saw_bus_close = True
+            self.last_min_eta = closest_min
+
+            if "seen" not in self.sent_events:
+                self.sent_events.add("seen")
+                messages.append(format_web_arrival_message(closest_item, stop_name_short, display_route))
+                # İlk görüşte zaten geçilmiş olan eşikleri aynı anda tekrar göndermesin
+                for thr in self.thresholds_min:
+                    if closest_min <= thr:
+                        self.sent_events.add(f"eta_{thr}")
+                if closest_min <= 1:
+                    self.sent_events.add("at_stop")
+                return messages
+
+            if closest_min <= 1:
+                if "at_stop" not in self.sent_events:
+                    self.sent_events.add("at_stop")
+                    messages.append(format_web_arrival_message(closest_item, stop_name_short, display_route))
+                return messages
+
+            for thr in self.thresholds_min:
+                tag = f"eta_{thr}"
+                if closest_min <= thr and tag not in self.sent_events:
+                    self.sent_events.add(tag)
+                    messages.append(format_web_arrival_message(closest_item, stop_name_short, display_route))
+                    break
+        else:
+            # Geçerli canlı yanıtta otobüs artık yoksa ve az önce yakındaysa -> geçti
+            if self.saw_bus_close and "passed" not in self.sent_events:
+                self.sent_events.add("passed")
+                self.saw_bus_close = False
+                messages.append(
+                    f"🚌 {display_route} otobüsü durağı geçti.\n"
+                    f"⏰ Az önce geçti\n"
+                    f"📍 {stop_name_short} durağı"
+                )
+
+        return messages
+
+
 class AlertTracker:
     """Aynı araç için spam yapmadan eşik bazlı bildirim üretir."""
 
@@ -692,6 +786,21 @@ def run_self_test() -> int:
     assert web_arrival_matches({"hat_kodu": "19T", "info": "UZUNÇAYIR METROBÜS (07:35) 12 dk"}, ["19T-1"]) is True
     assert web_arrival_matches({"hat_kodu": "19T", "info": "FERHATPAŞA - UZUNÇAYIR (07:35) 12 dk"}, ["19T-1"]) is False
     assert web_arrival_matches({"hat_kodu": "10", "info": "BOSTANCI (07:35) 5 dk"}, ["19T-1"]) is False
+
+    # WebAlertTracker eşik ve yanlış-geçti önleme testi
+    wt = WebAlertTracker()
+    day = datetime(2026, 12, 25, 7, 15)
+    assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 18 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
+    assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 16 dk"}], "Ataşehir İlçe MEM", day, True) == []
+    assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 10 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
+    assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 9 dk"}], "Ataşehir İlçe MEM", day, True) == []
+    assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 5 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
+    # Sunucu geçici olarak hata verdiğinde yanlış 'geçti' atmamalı
+    assert wt.collect_alerts([], "Ataşehir İlçe MEM", day, False) == []
+    assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 2 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
+    assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 1 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
+    passed_msgs = wt.collect_alerts([], "Ataşehir İlçe MEM", day, True)
+    assert len(passed_msgs) == 1 and "geçti" in passed_msgs[0]
 
     print("SELF-TEST PASS (210231, Türkçe normalizasyon, Pazar/pencere kontrolü, web parser, ETA ve Telegram eşikleri doğrulandı)")
     print_soap_results(r2, DEFAULT_ROUTES, "SIM-07:10:25")
@@ -829,7 +938,7 @@ def main() -> int:
 
     vehicle_states: dict[str, dict] = {}
     alert_tracker = AlertTracker()
-    last_web_sig: Optional[str] = None
+    web_alert_tracker = WebAlertTracker()
 
     while True:
         now = datetime.now()
@@ -878,20 +987,17 @@ def main() -> int:
                 print_web_results(arrivals, routes, now_str, unavailable_msg)
                 filtered = [a for a in arrivals if web_arrival_matches(a, routes)]
                 web_ok = bool(arrivals or not unavailable_msg)
-                if args.notify_telegram and tg_token and tg_chat_id and filtered:
-                    sig = "|".join(f"{x['hat_kodu']}:{x['info']}" for x in filtered)
-                    if sig != last_web_sig:
-                        last_web_sig = sig
-                        short_stop = KNOWN_STOPS.get(stop_code, {}).get("name", stop_label).title()
-                        messages = [
-                            format_web_arrival_message(
-                                x,
-                                short_stop,
-                                display_route="19T-1" if ("19T-1" in routes and x["hat_kodu"] == "19T") else None,
-                            )
-                            for x in filtered
-                        ]
-                        send_telegram_message("\n\n".join(messages), tg_token, tg_chat_id)
+                if args.notify_telegram and tg_token and tg_chat_id:
+                    short_stop = KNOWN_STOPS.get(stop_code, {}).get("name", stop_label).title()
+                    display_route = "19T-1" if "19T-1" in routes else (routes[0] if routes else "19T")
+                    for msg in web_alert_tracker.collect_alerts(
+                        filtered,
+                        short_stop,
+                        now,
+                        data_valid=web_ok,
+                        display_route=display_route,
+                    ):
+                        send_telegram_message(msg, tg_token, tg_chat_id)
                 if args.once and unavailable_msg and not arrivals:
                     return 2
             except Exception as web_err:
