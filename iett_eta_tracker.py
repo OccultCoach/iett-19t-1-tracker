@@ -446,6 +446,15 @@ def print_web_results(arrivals: list[dict], target_routes: list[str], now_str: s
         print(f"  Hat: {item['hat_kodu']:<6} | {item['info']}")
 
 
+def parse_chat_ids(chat_id_value) -> list[str]:
+    """Tekli, virgülle/boşlukla ayrılmış veya liste biçimindeki Telegram chat_id değerlerini ayırır."""
+    if isinstance(chat_id_value, list):
+        raw_items = [str(x).strip() for x in chat_id_value]
+    else:
+        raw_items = re.split(r"[,;\s]+", str(chat_id_value or "").strip())
+    return [x for x in raw_items if x]
+
+
 def load_telegram_credentials(config_path: Optional[Path] = None) -> tuple[str, str]:
     """Önce ortam değişkenlerinden, yoksa config.json dosyasından Telegram bilgilerini okur."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -458,7 +467,9 @@ def load_telegram_credentials(config_path: Optional[Path] = None) -> tuple[str, 
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             token = token or str(data.get("TELEGRAM_BOT_TOKEN", "")).strip()
-            chat_id = chat_id or str(data.get("TELEGRAM_CHAT_ID", "")).strip()
+            raw_cid = data.get("TELEGRAM_CHAT_ID", "")
+            if not chat_id:
+                chat_id = ",".join(parse_chat_ids(raw_cid))
         except Exception as e:
             print(f"[Uyarı] Config dosyası okunamadı ({path}): {e}")
 
@@ -466,28 +477,32 @@ def load_telegram_credentials(config_path: Optional[Path] = None) -> tuple[str, 
 
 
 def send_telegram_message(text: str, token: str, chat_id: str, timeout: int = 15) -> bool:
-    """Telegram Bot API ile mesaj gönderir."""
-    if not token or not chat_id:
+    """Telegram Bot API ile bir veya birden fazla chat_id'ye mesaj gönderir."""
+    chat_ids = parse_chat_ids(chat_id)
+    if not token or not chat_ids:
         print("[Uyarı] Telegram token veya chat_id eksik; mesaj gönderilmedi.")
         return False
+
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    try:
-        resp = requests.post(
-            url,
-            json={
-                "chat_id": chat_id,
-                "text": text,
-                "disable_web_page_preview": True,
-            },
-            timeout=timeout,
-        )
-        if resp.status_code != 200:
-            print(f"[Uyarı] Telegram API hatası (HTTP {resp.status_code}): {resp.text[:200]}")
-            return False
-        return True
-    except Exception as e:
-        print(f"[Uyarı] Telegram mesajı gönderilemedi: {e}")
-        return False
+    any_ok = False
+    for cid in chat_ids:
+        try:
+            resp = requests.post(
+                url,
+                json={
+                    "chat_id": cid,
+                    "text": text,
+                    "disable_web_page_preview": True,
+                },
+                timeout=timeout,
+            )
+            if resp.status_code != 200:
+                print(f"[Uyarı] Telegram API hatası (chat_id={cid}, HTTP {resp.status_code}): {resp.text[:200]}")
+            else:
+                any_ok = True
+        except Exception as e:
+            print(f"[Uyarı] Telegram mesajı gönderilemedi (chat_id={cid}): {e}")
+    return any_ok
 
 
 def parse_time_window(window_str: str) -> tuple[dtime, dtime]:
@@ -829,6 +844,11 @@ def run_self_test() -> int:
     assert web_arrival_matches({"hat_kodu": "19T", "info": "UZUNÇAYIR METROBÜS (07:35) 12 dk"}, ["19T-1"]) is True
     assert web_arrival_matches({"hat_kodu": "19T", "info": "FERHATPAŞA - UZUNÇAYIR (07:35) 12 dk"}, ["19T-1"]) is False
     assert web_arrival_matches({"hat_kodu": "10", "info": "BOSTANCI (07:35) 5 dk"}, ["19T-1"]) is False
+
+    # Çoklu Telegram chat_id testi
+    assert parse_chat_ids("123, 456") == ["123", "456"]
+    assert parse_chat_ids("123;456 789") == ["123", "456", "789"]
+    assert parse_chat_ids(["123", 456]) == ["123", "456"]
 
     # WebAlertTracker eşik ve yanlış-geçti önleme testi
     wt = WebAlertTracker()
