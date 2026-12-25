@@ -869,28 +869,28 @@ def run_self_test() -> int:
     cp7, cp15, cp20, cp26 = cps[0], cps[1], cps[2], cps[3]
 
     # 7. durak: 1 dk -> yola çıktı
-    assert wt.check_checkpoint(cp7, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:18) 3 dk"}], "Ataşehir MEM", 24, day, True) is None
-    m7 = wt.check_checkpoint(cp7, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:18) 1 dk"}], "Ataşehir MEM", 22, day, True)
+    assert wt.check_checkpoint(cp7, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:18) 3 dk"}], "Ataşehir İlçe MEM", 24, day, True) is None
+    m7 = wt.check_checkpoint(cp7, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:18) 1 dk"}], "Ataşehir İlçe MEM", 22, day, True)
     assert m7 and "yola çıktı" in m7 and "Kılıç Reis" in m7 and "~22 dk" in m7
-    assert wt.check_checkpoint(cp7, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:18) 1 dk"}], "Ataşehir MEM", 22, day, True) is None
+    assert wt.check_checkpoint(cp7, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:18) 1 dk"}], "Ataşehir İlçe MEM", 22, day, True) is None
 
     # 15. durak: 4 dk -> listeden doğrudan silindi -> yolun yarısını geçti
-    assert wt.check_checkpoint(cp15, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:25) 4 dk"}], "Ataşehir MEM", 12, day, True) is None
-    m15 = wt.check_checkpoint(cp15, [], "Ataşehir MEM", 11, day, True)
+    assert wt.check_checkpoint(cp15, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:25) 4 dk"}], "Ataşehir İlçe MEM", 12, day, True) is None
+    m15 = wt.check_checkpoint(cp15, [], "Ataşehir İlçe MEM", 11, day, True)
     assert m15 and "yolun yarısını geçti" in m15 and "Mevlana MTAL" in m15
 
     # 20. durak: 1 dk -> yaklaşıyor
-    m20 = wt.check_checkpoint(cp20, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:29) 1 dk"}], "Ataşehir MEM", 6, day, True)
+    m20 = wt.check_checkpoint(cp20, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:29) 1 dk"}], "Ataşehir İlçe MEM", 6, day, True)
     assert m20 and "yaklaşıyor" in m20 and "Uydukent" in m20
 
     # 26. durak: 1 dk -> 2 durak ötede
-    m26 = wt.check_checkpoint(cp26, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:32) 1 dk"}], "Ataşehir MEM", 2, day, True)
+    m26 = wt.check_checkpoint(cp26, [{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:32) 1 dk"}], "Ataşehir İlçe MEM", 2, day, True)
     assert m26 and "2 durak ötede" in m26 and "Dilek Sabancı Caddesi" in m26
 
     # 28. durak: <= 4 dk sonra hata -> yanlış 'geçti' atma; geçerli boş yanıt -> 'duraktan geçti'
-    assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 3 dk"}], "Ataşehir MEM", day, True, emit_eta_alerts=False) == []
-    assert wt.collect_alerts([], "Ataşehir MEM", day, False, emit_eta_alerts=False) == []
-    passed_msgs = wt.collect_alerts([], "Ataşehir MEM", day, True, emit_eta_alerts=False)
+    assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 3 dk"}], "Ataşehir İlçe MEM", day, True, emit_eta_alerts=False) == []
+    assert wt.collect_alerts([], "Ataşehir İlçe MEM", day, False, emit_eta_alerts=False) == []
+    passed_msgs = wt.collect_alerts([], "Ataşehir İlçe MEM", day, True, emit_eta_alerts=False)
     assert len(passed_msgs) == 1 and "duraktan geçti" in passed_msgs[0]
 
     print("SELF-TEST PASS (210231, Türkçe normalizasyon, Pazar/pencere kontrolü, web parser, ETA ve Telegram eşikleri doğrulandı)")
@@ -1143,7 +1143,7 @@ def main() -> int:
                                 cp_msg = web_alert_tracker.check_checkpoint(
                                     cp,
                                     cp_filtered,
-                                    "Ataşehir MEM" if stop_code == "210231" else short_stop,
+                                    "Ataşehir İlçe MEM" if stop_code == "210231" else short_stop,
                                     web_alert_tracker.last_min_eta,
                                     now,
                                     data_valid=cp_valid,
