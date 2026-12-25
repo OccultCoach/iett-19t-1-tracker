@@ -654,7 +654,7 @@ class WebAlertTracker:
                     f"📍 İlk duraktan ayrıldı ({dep_stop_name})\n"
                     f"🎯 Hedef: {target_stop_name} durağı"
                 )
-            if closest_min <= 2:
+            if closest_min <= 6:
                 self.saw_depart_close = True
             elif self.saw_depart_close and closest_min > 10:
                 self.sent_events.add("departed")
@@ -701,7 +701,7 @@ class WebAlertTracker:
                     f"📍 Şu an: {prev2_stop_name} durağı\n"
                     f"⏰ Senin durağına varmak üzere ({target_stop_name})"
                 )
-            if closest_min <= 2:
+            if closest_min <= 5:
                 self.saw_prev2_close = True
             elif self.saw_prev2_close and closest_min > 10:
                 self.sent_events.add("two_stops")
@@ -937,7 +937,13 @@ def run_self_test() -> int:
     passed_msgs = wt.collect_alerts([], "Ataşehir İlçe MEM", day, True)
     assert len(passed_msgs) == 1 and "duraktan geçti" in passed_msgs[0]
 
-    # 2 durak öncesi (213571) bildirim testi
+    # Hareket teyidi (2. durak Seyid Nizam Cd.: 5 dk -> listeden doğrudan silinme senaryosu)
+    wt_skip = WebAlertTracker()
+    assert wt_skip.check_departed([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (12:57) 5 dk"}], "Seyid Nizam Caddesi", "Ataşehir İlçe MEM", day, True) is None
+    dep_skip_msg = wt_skip.check_departed([], "Seyid Nizam Caddesi", "Ataşehir İlçe MEM", day, True)
+    assert dep_skip_msg and "yola çıktı" in dep_skip_msg
+
+    # 2 durak öncesi (Dilek Sabancı Cd.) bildirim testi
     wt2 = WebAlertTracker()
     assert wt2.check_two_stops_away([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:32) 3 dk"}], "Dilek Sabancı Caddesi", "Ataşehir İlçe MEM", day, True) is None
     two_msg = wt2.check_two_stops_away([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:32) 1 dk"}], "Dilek Sabancı Caddesi", "Ataşehir İlçe MEM", day, True)
