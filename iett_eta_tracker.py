@@ -21,6 +21,8 @@ KNOWN_STOPS = {
         "lat": 40.9830794,
         "lon": 29.1146092,
         "routes": ["10", "10A", "19T", "KM46"],
+        "prev_2_stop_code": "213571",
+        "prev_2_stop_name": "Dilek Sabancı Caddesi",
     },
     "213861": {
         "name": "DİLEK SABANCI MESLEKİ VE TEKNİK ANADOLU LİSESİ",
@@ -582,6 +584,7 @@ class WebAlertTracker:
         self.sent_events: set[str] = set()
         self.last_min_eta: Optional[int] = None
         self.saw_bus_close: bool = False
+        self.saw_prev2_close: bool = False
 
     def _reset_if_new_day(self, now: datetime) -> None:
         day_key = now.strftime("%Y-%m-%d")
@@ -590,6 +593,54 @@ class WebAlertTracker:
             self.sent_events.clear()
             self.last_min_eta = None
             self.saw_bus_close = False
+            self.saw_prev2_close = False
+
+    def check_two_stops_away(
+        self,
+        prev2_filtered: list[dict],
+        prev2_stop_name: str,
+        target_stop_name: str,
+        now: datetime,
+        data_valid: bool,
+        display_route: str = "19T-1",
+    ) -> Optional[str]:
+        """2 durak önceki durakta (ör. 213571) otobüsün varış/geçiş anını yakalar."""
+        self._reset_if_new_day(now)
+        if not data_valid or "two_stops" in self.sent_events or "at_stop" in self.sent_events or "passed" in self.sent_events:
+            return None
+
+        if prev2_filtered:
+            etas = []
+            for item in prev2_filtered:
+                mins, _ = extract_eta_from_web_info(item["info"])
+                etas.append(mins if mins is not None else 999)
+            closest_min = min(etas)
+
+            if closest_min <= 1:
+                self.sent_events.add("two_stops")
+                return (
+                    f"🚌 {display_route} otobüsü 2 durak ötede!\n"
+                    f"📍 Şu an: {prev2_stop_name} durağı\n"
+                    f"⏰ Senin durağına varmak üzere ({target_stop_name})"
+                )
+            if closest_min <= 2:
+                self.saw_prev2_close = True
+            elif self.saw_prev2_close and closest_min > 10:
+                self.sent_events.add("two_stops")
+                return (
+                    f"🚌 {display_route} otobüsü 2 durak ötede!\n"
+                    f"📍 {prev2_stop_name} durağından az önce geçti\n"
+                    f"⏰ Senin durağına varmak üzere ({target_stop_name})"
+                )
+        elif self.saw_prev2_close:
+            self.sent_events.add("two_stops")
+            return (
+                f"🚌 {display_route} otobüsü 2 durak ötede!\n"
+                f"📍 {prev2_stop_name} durağından az önce geçti\n"
+                f"⏰ Senin durağına varmak üzere ({target_stop_name})"
+            )
+
+        return None
 
     def collect_alerts(
         self,
@@ -802,6 +853,14 @@ def run_self_test() -> int:
     passed_msgs = wt.collect_alerts([], "Ataşehir İlçe MEM", day, True)
     assert len(passed_msgs) == 1 and "geçti" in passed_msgs[0]
 
+    # 2 durak öncesi (213571) bildirim testi
+    wt2 = WebAlertTracker()
+    assert wt2.check_two_stops_away([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:32) 3 dk"}], "Dilek Sabancı Caddesi", "Ataşehir İlçe MEM", day, True) is None
+    two_msg = wt2.check_two_stops_away([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:32) 1 dk"}], "Dilek Sabancı Caddesi", "Ataşehir İlçe MEM", day, True)
+    assert two_msg and "2 durak ötede" in two_msg and "Dilek Sabancı Caddesi" in two_msg
+    # Aynı gün tekrar atmamalı
+    assert wt2.check_two_stops_away([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:32) 1 dk"}], "Dilek Sabancı Caddesi", "Ataşehir İlçe MEM", day, True) is None
+
     print("SELF-TEST PASS (210231, Türkçe normalizasyon, Pazar/pencere kontrolü, web parser, ETA ve Telegram eşikleri doğrulandı)")
     print_soap_results(r2, DEFAULT_ROUTES, "SIM-07:10:25")
     return 0
@@ -998,6 +1057,27 @@ def main() -> int:
                         display_route=display_route,
                     ):
                         send_telegram_message(msg, tg_token, tg_chat_id)
+
+                    # 2 durak önceki durak (ör. 213571 Dilek Sabancı Caddesi) kontrolü
+                    prev2_code = KNOWN_STOPS.get(stop_code, {}).get("prev_2_stop_code")
+                    prev2_name = KNOWN_STOPS.get(stop_code, {}).get("prev_2_stop_name")
+                    if prev2_code and prev2_name and "two_stops" not in web_alert_tracker.sent_events and "at_stop" not in web_alert_tracker.sent_events and "passed" not in web_alert_tracker.sent_events:
+                        try:
+                            p2_unavail, p2_arrivals = fetch_web_station_info(prev2_code, retries=2)
+                            p2_filtered = [a for a in p2_arrivals if web_arrival_matches(a, routes)]
+                            p2_valid = bool(p2_arrivals or not p2_unavail)
+                            p2_msg = web_alert_tracker.check_two_stops_away(
+                                p2_filtered,
+                                prev2_name,
+                                short_stop,
+                                now,
+                                data_valid=p2_valid,
+                                display_route=display_route,
+                            )
+                            if p2_msg:
+                                send_telegram_message(p2_msg, tg_token, tg_chat_id)
+                        except Exception as p2_err:
+                            print(f"[{now_str}] 2 durak öncesi ({prev2_code}) kontrol hatası: {p2_err}")
                 if args.once and unavailable_msg and not arrivals:
                     return 2
             except Exception as web_err:
