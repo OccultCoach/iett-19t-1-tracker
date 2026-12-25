@@ -562,9 +562,15 @@ def format_web_arrival_message(
                 f"⏰ Yaklaşık {minutes} dakika sonra durakta\n"
                 f"📍 {stop_name_short} durağı"
             )
+        if minutes <= 5:
+            clock_str = f" (saat {clock} gibi)" if clock else ""
+            return (
+                f"🚌 {route} otobüsü {minutes} dk sonra durakta{clock_str}\n"
+                f"📍 {stop_name_short} durağı"
+            )
         return (
-            f"🚌 {route} otobüsü geliyor!\n"
-            f"⏰ {minutes} dakika sonra durakta{clock_part}\n"
+            f"🚌 {route} otobüsünün gelmesine {minutes} dk var.\n"
+            f"⏰ Tahmini varış{clock_part}\n"
             f"📍 {stop_name_short} durağı"
         )
     return (
@@ -691,7 +697,7 @@ class WebAlertTracker:
             if closest_min <= 1:
                 self.sent_events.add("two_stops")
                 return (
-                    f"🚌 {display_route} otobüsü 2 durak ötede!\n"
+                    f"🚌 {display_route} otobüsü 2 durak ötede, çok yaklaştı.\n"
                     f"📍 Şu an: {prev2_stop_name} durağı\n"
                     f"⏰ Senin durağına varmak üzere ({target_stop_name})"
                 )
@@ -700,14 +706,14 @@ class WebAlertTracker:
             elif self.saw_prev2_close and closest_min > 10:
                 self.sent_events.add("two_stops")
                 return (
-                    f"🚌 {display_route} otobüsü 2 durak ötede!\n"
+                    f"🚌 {display_route} otobüsü 2 durak ötede, çok yaklaştı.\n"
                     f"📍 {prev2_stop_name} durağından az önce geçti\n"
                     f"⏰ Senin durağına varmak üzere ({target_stop_name})"
                 )
         elif self.saw_prev2_close:
             self.sent_events.add("two_stops")
             return (
-                f"🚌 {display_route} otobüsü 2 durak ötede!\n"
+                f"🚌 {display_route} otobüsü 2 durak ötede, çok yaklaştı.\n"
                 f"📍 {prev2_stop_name} durağından az önce geçti\n"
                 f"⏰ Senin durağına varmak üzere ({target_stop_name})"
             )
@@ -888,7 +894,12 @@ def run_self_test() -> int:
         {"hat_kodu": "19T", "info": "ATATÜRK BULVARI - UZUNÇAYIR METROBÜS (10:12) 8 dk"},
         display_route="19T-1",
     )
-    assert "19T-1 otobüsü geliyor!" in web_msg_close
+    assert "19T-1 otobüsünün gelmesine 8 dk var." in web_msg_close
+    web_msg_5 = format_web_arrival_message(
+        {"hat_kodu": "19T", "info": "ATATÜRK BULVARI - UZUNÇAYIR METROBÜS (10:12) 5 dk"},
+        display_route="19T-1",
+    )
+    assert "19T-1 otobüsü 5 dk sonra durakta (saat 10:12 gibi)" in web_msg_5
     web_msg_now = format_web_arrival_message({"hat_kodu": "19T", "info": "ATATÜRK BULVARI (10:12) 1 dk"})
     assert "durağa geldi" in web_msg_now
 
