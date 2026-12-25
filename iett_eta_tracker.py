@@ -565,7 +565,7 @@ def format_web_arrival_message(
         if minutes <= 5:
             clock_str = f" (saat {clock} gibi)" if clock else ""
             return (
-                f"🚌 {route} otobüsü {minutes} dk sonra durakta{clock_str}\n"
+                f"🚌 Otobüs {minutes} dk sonra durakta{clock_str}\n"
                 f"📍 {stop_name_short} durağı"
             )
         return (
@@ -749,7 +749,7 @@ class WebAlertTracker:
                 self.sent_events.add("passed")
                 self.saw_bus_close = False
                 messages.append(
-                    f"🚌 {display_route} otobüsü gitti.\n"
+                    f"🚌 {display_route} duraktan geçti.\n"
                     f"⏰ Durağı geçti, listeden silindi\n"
                     f"📍 {stop_name_short} durağı"
                 )
@@ -771,7 +771,7 @@ class WebAlertTracker:
                 self.sent_events.add("passed")
                 self.saw_bus_close = False
                 messages.append(
-                    f"🚌 {display_route} otobüsü gitti.\n"
+                    f"🚌 {display_route} duraktan geçti.\n"
                     f"⏰ Durağı geçti, listeden silindi\n"
                     f"📍 {stop_name_short} durağı"
                 )
@@ -899,7 +899,7 @@ def run_self_test() -> int:
         {"hat_kodu": "19T", "info": "ATATÜRK BULVARI - UZUNÇAYIR METROBÜS (10:12) 5 dk"},
         display_route="19T-1",
     )
-    assert "19T-1 otobüsü 5 dk sonra durakta (saat 10:12 gibi)" in web_msg_5
+    assert "Otobüs 5 dk sonra durakta (saat 10:12 gibi)" in web_msg_5
     web_msg_now = format_web_arrival_message({"hat_kodu": "19T", "info": "ATATÜRK BULVARI (10:12) 1 dk"})
     assert "durağa geldi" in web_msg_now
 
@@ -935,7 +935,7 @@ def run_self_test() -> int:
     assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 2 dk"}], "Ataşehir İlçe MEM", day, True) == []
     assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 1 dk"}], "Ataşehir İlçe MEM", day, True) == []
     passed_msgs = wt.collect_alerts([], "Ataşehir İlçe MEM", day, True)
-    assert len(passed_msgs) == 1 and "gitti" in passed_msgs[0]
+    assert len(passed_msgs) == 1 and "duraktan geçti" in passed_msgs[0]
 
     # 2 durak öncesi (213571) bildirim testi
     wt2 = WebAlertTracker()
