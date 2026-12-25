@@ -3,9 +3,9 @@ name: IETT 19T-1 Sabah Takip
 on:
   # Manuel test icin (GitHub -> Actions -> Run workflow)
   workflow_dispatch:
-  # Pazartesi-Cuma 07:00 TSI (UTC 04:00)
+  # Pazartesi-Cuma 07:10 TSI (UTC 04:10)
   schedule:
-    - cron: "0 4 * * 1-5"
+    - cron: "10 4 * * 1-5"
 
 permissions:
   contents: read
@@ -17,8 +17,8 @@ concurrency:
 jobs:
   track:
     runs-on: ubuntu-latest
-    # 07:00 - 07:45 TSI
-    timeout-minutes: 45
+    # 07:10 - 07:45 TSI
+    timeout-minutes: 35
 
     steps:
       - name: Kodu indir
@@ -41,5 +41,5 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             python iett_eta_tracker.py --stop 210231 --routes 19T-1 --source web --skip-stop-api --notify-telegram --once
           else
-            python iett_eta_tracker.py --stop 210231 --routes 19T-1 --source web --skip-stop-api --window 07:00-07:45 --weekdays-only --health-alert-at 07:20 --notify-telegram --interval 25
+            python iett_eta_tracker.py --stop 210231 --routes 19T-1 --source web --skip-stop-api --window 07:10-07:45 --weekdays-only --health-alert-at 07:20 --notify-telegram --interval 25
           fi

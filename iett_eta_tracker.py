@@ -688,6 +688,8 @@ class WebAlertTracker:
             self.last_min_eta = closest_min
 
             if "seen" not in self.sent_events:
+                if closest_min > 25:
+                    return messages
                 self.sent_events.add("seen")
                 messages.append(format_web_arrival_message(closest_item, stop_name_short, display_route))
                 # İlk görüşte zaten geçilmiş olan eşikleri aynı anda tekrar göndermesin
@@ -844,6 +846,8 @@ def run_self_test() -> int:
     # WebAlertTracker eşik ve yanlış-geçti önleme testi
     wt = WebAlertTracker()
     day = datetime(2026, 12, 25, 7, 15)
+    # 25 dakikadan uzaksa (ör. 43 dk) gereksiz 'ilk görüş' bildirimi atmamalı
+    assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 43 dk"}], "Ataşehir İlçe MEM", day, True) == []
     assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 18 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
     assert wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 16 dk"}], "Ataşehir İlçe MEM", day, True) == []
     assert len(wt.collect_alerts([{"hat_kodu": "19T", "info": "ATATÜRK BULVARI (07:35) 10 dk"}], "Ataşehir İlçe MEM", day, True)) == 1
