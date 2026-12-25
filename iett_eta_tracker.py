@@ -931,6 +931,11 @@ def parse_args() -> argparse.Namespace:
         help="SOAP durak servisine sormadan doğrudan bilinen koordinatları kullan",
     )
     parser.add_argument(
+        "--health-alert-at",
+        default="",
+        help="Belirtilen saate kadar (ör. 07:20) İETT'den hiç geçerli veri gelmezse Telegram'a 1 kez uyarı atar",
+    )
+    parser.add_argument(
         "--source",
         choices=["auto", "web", "soap"],
         default="auto",
@@ -968,6 +973,10 @@ def main() -> int:
         )
 
     window_bounds = parse_time_window(args.window) if args.window.strip() else None
+    health_alert_time: Optional[dtime] = None
+    if args.health_alert_at.strip():
+        hh, mm = (int(x) for x in args.health_alert_at.strip().split(":"))
+        health_alert_time = dtime(hh, mm)
 
     stop_code = str(args.stop).strip()
     stop_lat, stop_lon, stop_label = resolve_stop(
@@ -1002,6 +1011,9 @@ def main() -> int:
     vehicle_states: dict[str, dict] = {}
     alert_tracker = AlertTracker()
     web_alert_tracker = WebAlertTracker()
+    health_day: Optional[str] = None
+    saw_valid_web_data = False
+    sent_health_alert = False
 
     while True:
         now = datetime.now()
@@ -1050,6 +1062,31 @@ def main() -> int:
                 print_web_results(arrivals, routes, now_str, unavailable_msg)
                 filtered = [a for a in arrivals if web_arrival_matches(a, routes)]
                 web_ok = bool(arrivals or not unavailable_msg)
+                day_key = now.strftime("%Y-%m-%d")
+                if health_day != day_key:
+                    health_day = day_key
+                    saw_valid_web_data = False
+                    sent_health_alert = False
+                if web_ok:
+                    saw_valid_web_data = True
+                if (
+                    args.notify_telegram
+                    and tg_token
+                    and tg_chat_id
+                    and health_alert_time is not None
+                    and not saw_valid_web_data
+                    and not sent_health_alert
+                    and now.time() >= health_alert_time
+                ):
+                    sent_health_alert = True
+                    short_stop = KNOWN_STOPS.get(stop_code, {}).get("name", stop_label).title()
+                    send_telegram_message(
+                        f"⚠️ İETT servisinden şu an bilgi alınamıyor.\n"
+                        f"⏰ Saat {now.strftime('%H:%M')} oldu ama canlı durak verisi gelmedi.\n"
+                        f"📍 {short_stop} durağı",
+                        tg_token,
+                        tg_chat_id,
+                    )
                 if args.notify_telegram and tg_token and tg_chat_id:
                     short_stop = KNOWN_STOPS.get(stop_code, {}).get("name", stop_label).title()
                     display_route = "19T-1" if "19T-1" in routes else (routes[0] if routes else "19T")
